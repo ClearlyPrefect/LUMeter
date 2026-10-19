@@ -2,10 +2,13 @@
 // Strategie: Netz zuerst, Cache als Rueckfall. So kommt jede neue Version
 // sofort an, solange Netz da ist, und ohne Netz laeuft die zuletzt geladene.
 
-const CACHE = 'lumeter-v2';
+// Cache-Name folgt der Version: neue Version = neuer Cache, alter wird geloescht.
+importScripts('version.js');
+const CACHE = `lumeter-${self.LUMETER_VERSION}`;
 const FILES = [
   './',
   './index.html',
+  './version.js',
   './styles.css',
   './app.js',
   './r128-processor.js',

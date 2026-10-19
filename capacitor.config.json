@@ -1,0 +1,8 @@
+{
+  "appId": "de.lumeter.app",
+  "appName": "LuMeter",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}

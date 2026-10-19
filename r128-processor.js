@@ -7,7 +7,14 @@
 //   - Sample-Peak (digitaler Spitzenwert) je Block ermitteln,
 //   - True-Peak per 4-fach-Oversampling (Polyphasen-FIR nach BS.1770-4,
 //     Annex 2) je Block ermitteln.
+// Zusaetzlich zur Diagnose je Block: Anzahl tatsaechlich empfangener Kanaele
+// und die groesste Differenz |L - R| (0 = beide Kanaele identisch, also Mono).
 // Fenster- und Gating-Logik (M, S, I, LRA, Max) liegt im Main-Thread.
+//
+// Zwei Quellen, dieselbe Messung:
+//   - Browser: Samples kommen ueber den Eingang des Nodes (process()).
+//   - Android-App: Das native Plugin liefert PCM, der Main-Thread schickt es
+//     per port.postMessage({ type: 'pcm', channels: [L, R?] }) hierher.
 //
 // `sampleRate` ist im AudioWorkletGlobalScope global. Die K-Weighting-
 // Koeffizienten werden daraus zur Laufzeit berechnet – keine 48-kHz-Annahme.
@@ -95,7 +102,6 @@ class TruePeak {
   process(x) {
     this.buf[this.pos] = x;
     this.buf[this.pos + TP_TAPS] = x;
-    // Fenster: aelteste ... neueste Sample = buf[pos+1 .. pos+TP_TAPS]
     const start = this.pos + 1;
     let max = 0;
     for (let p = 0; p < 4; p++) {
@@ -130,11 +136,15 @@ class R128Processor extends AudioWorkletProcessor {
 
     this.blockSamples = Math.round(sampleRate * 0.1); // 100-ms-Bloecke
     this.counter = 0;
+    this.lrDiff = 0;       // groesste |L - R| im Block
+    this.minChannels = 2;  // kleinste empfangene Kanalzahl im Block
     this.running = true;
 
     this.port.onmessage = (e) => {
-      if (e.data === 'reset') this.resetAll();
-      else if (e.data === 'stop') this.running = false;
+      const d = e.data;
+      if (d === 'reset') this.resetAll();
+      else if (d === 'stop') this.running = false;
+      else if (d && d.type === 'pcm' && this.running) this.processChannels(d.channels);
     };
   }
 
@@ -144,21 +154,37 @@ class R128Processor extends AudioWorkletProcessor {
       c.sumSq = 0; c.peak = 0; c.truePeak = 0;
     }
     this.counter = 0;
+    this.lrDiff = 0;
+    this.minChannels = 2;
   }
 
   process(inputs) {
     if (!this.running) return false;
     const input = inputs[0];
-    if (!input || input.length === 0) return true;
+    if (input && input.length > 0) this.processChannels(input);
+    return true;
+  }
 
-    // Mono-Quelle auf beide Kanaele spiegeln (konsistente Stereo-Summierung).
-    const src = [input[0], input.length > 1 ? input[1] : input[0]];
+  // Verarbeitet ein Paket mit 1 oder 2 Kanaelen (Float32Array je Kanal).
+  // Bei nur einem Kanal wird er auf R gespiegelt, damit die Anzeige weiter
+  // laeuft. Das wird NICHT still behandelt: der Main-Thread erhaelt die
+  // Kanalzahl und zeigt eine Warnung.
+  processChannels(input) {
+    const channels = input.length;
+    if (channels < this.minChannels) this.minChannels = channels;
+    const src = [input[0], channels > 1 ? input[1] : input[0]];
     const n = src[0].length;
 
     for (let i = 0; i < n; i++) {
+      const xl = src[0][i];
+      const xr = src[1][i];
+      const d = xl - xr;
+      const ad = d < 0 ? -d : d;
+      if (ad > this.lrDiff) this.lrDiff = ad;
+
       for (let c = 0; c < 2; c++) {
         const st = this.ch[c];
-        const x = src[c][i];
+        const x = c === 0 ? xl : xr;
 
         const ax = x < 0 ? -x : x;
         if (ax > st.peak) st.peak = ax;
@@ -176,16 +202,18 @@ class R128Processor extends AudioWorkletProcessor {
         this.port.postMessage({
           msL: L.sumSq * inv,
           msR: R.sumSq * inv,
-          // Kanal-Maximum reicht fuer die Anzeige.
           peak: Math.max(L.peak, R.peak),
           // True-Peak kann den Sample-Peak nicht unterschreiten.
           truePeak: Math.max(L.truePeak, R.truePeak, L.peak, R.peak),
+          channels: this.minChannels,
+          lrDiff: this.lrDiff,
         });
         this.counter = 0;
+        this.lrDiff = 0;
+        this.minChannels = channels;
         for (const c of this.ch) { c.sumSq = 0; c.peak = 0; c.truePeak = 0; }
       }
     }
-    return true;
   }
 }
 

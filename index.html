@@ -10,39 +10,46 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body data-paused="false">
+<body data-halted="false">
   <main class="app">
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark">LU</span>
         <span class="brand-name">Meter</span>
         <span class="brand-sub">EBU R128, Stereo</span>
+        <span id="app-version" class="brand-version"></span>
       </div>
       <div class="controls">
         <label class="field">
           <span class="field-label">Eingang</span>
           <select id="device"></select>
         </label>
+        <!-- Nur in der Android-App: Kanalpaar des gewaehlten Geraets -->
+        <label class="field field-channels" id="channel-field" hidden>
+          <span class="field-label">Kanaele</span>
+          <select id="channels"></select>
+        </label>
         <button id="start" class="btn btn-primary" type="button">Start</button>
-        <button id="pause" class="btn" type="button" disabled>Pause</button>
         <button id="reset" class="btn" type="button">Zuruecksetzen</button>
       </div>
     </header>
 
     <section class="refbar" aria-label="Referenz">
       <label class="field field-inline">
-        <span class="field-label">Referenz (0 LU)</span>
+        <span class="field-label">Referenz</span>
         <input id="ref" type="number" step="0.5" min="-20" max="30" inputmode="decimal" />
+        <span class="field-label">LU</span>
       </label>
       <div class="presets" role="group" aria-label="Referenz-Vorgaben">
-        <button class="chip" type="button" data-ref="0">R128 −23</button>
-        <button class="chip" type="button" data-ref="5">−18</button>
-        <button class="chip" type="button" data-ref="9">K-14 −14</button>
+        <button class="chip" type="button" data-ref="0">0 LU (−23)</button>
+        <button class="chip" type="button" data-ref="5">+5 LU (−18)</button>
+        <button class="chip" type="button" data-ref="9">+9 LU (−14)</button>
       </div>
       <span id="ref-lufs" class="ref-lufs"></span>
     </section>
 
     <p id="status" class="status" data-kind="" role="status">Bereit.</p>
+    <p id="input-warn" class="input-warn" role="alert" hidden></p>
 
     <section class="stage">
       <div class="meter">
@@ -89,6 +96,10 @@
           <span class="r-label">Sample Peak</span>
           <span class="r-value"><span id="peak-val">—</span><i>dBFS</i></span>
         </div>
+        <div class="readout" title="Integrated, wenn der True Peak auf 0 dBTP normalisiert wird">
+          <span class="r-label">Bei 0 dBTP <span id="plr-aux" class="r-aux"></span></span>
+          <span class="r-value"><span id="norm-val">—</span><i>LU</i></span>
+        </div>
         <div class="readout">
           <span class="r-label">Loudness Range</span>
           <span class="r-value"><span id="lra-val">—</span><i>LU</i></span>
@@ -96,11 +107,19 @@
       </div>
     </section>
 
+    <details id="diag" class="diag">
+      <summary>Diagnose</summary>
+      <p class="diag-hint">Bei Problemen mit dem Eingang: Start druecken, dann Diagnose kopieren und mitschicken.</p>
+      <button id="diag-copy" class="btn" type="button">Diagnose kopieren</button>
+      <pre id="diag-text" class="diag-text"></pre>
+    </details>
+
     <footer class="foot">
-      ITU-R BS.1770-4: K-Weighting, Gating, True Peak 4× oversampled. Peaks halten bis zum Zuruecksetzen.
+      <span id="foot-version"></span> · ITU-R BS.1770-4: K-Weighting, Gating, True Peak 4× oversampled. Peaks halten bis zum Zuruecksetzen.
     </footer>
   </main>
 
+  <script src="version.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
