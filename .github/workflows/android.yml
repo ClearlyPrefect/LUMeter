@@ -1,0 +1,71 @@
+# Baut bei jedem Push auf main das Android-APK und legt ein Release mit LuMeter.apk an.
+# Version aus version.js, Build-Nummer = GITHUB_RUN_NUMBER (liest android/app/build.gradle).
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Abhaengigkeiten
+        run: npm ci
+
+      - name: Web-App nach Android kopieren (cap sync)
+        run: npm run sync
+
+      - name: APK bauen
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Version lesen
+        id: v
+        run: |
+          VERSION=$(sed -n "s/.*LUMETER_VERSION *= *'\([^']*\)'.*/\1/p" version.js)
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: APK als Artefakt sichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuMeter-${{ steps.v.outputs.version }}-build${{ github.run_number }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk LuMeter.apk
+          TAG="v${{ steps.v.outputs.version }}-build${{ github.run_number }}"
+          gh release create "$TAG" LuMeter.apk \
+            --target "$GITHUB_SHA" \
+            --title "LuMeter ${{ steps.v.outputs.version }} (Build ${{ github.run_number }})" \
+            --notes "Automatischer Build von ${GITHUB_SHA::7}. Installation: LuMeter.apk am Telefon laden und oeffnen." \
+            --latest
