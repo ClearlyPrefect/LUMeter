@@ -9,6 +9,8 @@
 //     gewaehlte Kanalpaar als PCM. Der Main-Thread reicht es an denselben
 //     Worklet weiter. Grund: Chrome auf Android faellt bei USB-Interfaces still
 //     auf das interne Mikrofon zurueck und kennt keine Kanalbelegung.
+//   Im Android-Browser liefert Chrome USB-Interfaces nur als Mono (Kanal 1 = L).
+//   Die Web-App erkennt das (Plattform oder Mono-Track) und verweist auf die App.
 //
 // Das Worklet liefert alle 100 ms einen K-gewichteten mean square je Kanal,
 // Sample- und True-Peak sowie Diagnosewerte (Kanalzahl, |L - R|). Hier
@@ -49,6 +51,25 @@ function showVersion() {
 const CAP = window.Capacitor;
 const NATIVE = !!(CAP && typeof CAP.isNativePlatform === 'function' && CAP.isNativePlatform());
 const usbAudio = (method, options = {}) => CAP.nativePromise('UsbAudio', method, options);
+
+// Android im Browser: Chrome oeffnet USB-Interfaces dort nur als Mono (Kanal 1 = L).
+// Im Desktop-Modus meldet sich Android als "X11; Linux"; dann greift erst die
+// Mono-Erkennung am geoeffneten Track.
+const IS_ANDROID = !NATIVE && (
+  (navigator.userAgentData && navigator.userAgentData.platform === 'Android')
+  || /Android/i.test(navigator.userAgent)
+);
+
+// Ziel des Buttons "App laden". Bis der Play-Store-Eintrag steht: GitHub-Releases.
+const APP_DOWNLOAD_URL = 'https://github.com/ClearlyPrefect/LUMeter/releases/latest';
+
+const APP_HINT_TEXT = {
+  mono: 'Dieser Browser liefert nur einen Kanal (bei USB-Interfaces den linken). '
+    + 'Eine Stereo-Messung ist so nicht moeglich: R wird nicht erfasst, die Werte stimmen nur bei '
+    + 'ausgewogenen Mischungen ungefaehr. Fuer korrekte Werte die LuMeter-App verwenden.',
+  android: 'Android erkannt: Chrome liefert USB-Interfaces hier nur in Mono (linker Kanal). '
+    + 'Fuer eine Stereo-Messung die LuMeter-App verwenden.',
+};
 
 // --- Einstellungen (localStorage, defensiv) --------------------------------
 const STORE_KEY = 'lumeter.settings.v1';
@@ -105,6 +126,9 @@ let monoBlockRun = 0;
 let inputWarning = '';
 let openedTrack = null;
 let requestedDeviceId = '';
+let trackMono = null;        // Browser: geoeffneter Track nur 1 Kanal (null = unbekannt)
+let appHintKind = '';        // '', 'android' oder 'mono'
+const appHintDismissed = { android: false, mono: false };
 
 // Nativ
 let nativeDevices = [];      // Ergebnis von listInputs().devices
@@ -129,6 +153,11 @@ const barTarget = el('bar-target');
 const diagEl = el('diag');
 const diagText = el('diag-text');
 const diagCopy = el('diag-copy');
+const grantBtn = el('grant');
+const appHint = el('app-hint');
+const appHintText = el('app-hint-text');
+const appHintLink = el('app-hint-link');
+const appHintClose = el('app-hint-close');
 
 function setStatus(msg, kind = '') {
   statusEl.textContent = msg;
@@ -159,10 +188,75 @@ async function refreshDevices() {
       deviceSelect.appendChild(opt);
     });
     if (wanted && inputs.some((d) => d.deviceId === wanted)) deviceSelect.value = wanted;
-    if (inputs.length === 0) setStatus('Kein Audioeingang gefunden. Interface angeschlossen?', 'error');
+
+    // Ohne Mikrofon-Freigabe liefert der Browser nur einen anonymen Eintrag
+    // (oder gar keinen). Die vollstaendige Liste gibt es erst nach der Freigabe.
+    const needsGrant = inputs.length === 0 || inputs.every((d) => !d.label);
+    grantBtn.hidden = !needsGrant || running;
+    if (running) return;
+    if (needsGrant) {
+      setStatus('Audio-Eingaenge noch nicht freigegeben: „Eingaenge freigeben“ tippen, dann Eingang waehlen.', 'warn');
+    } else if (statusEl.dataset.kind === 'warn' && statusEl.textContent.startsWith('Audio-Eingaenge noch nicht')) {
+      setStatus('Freigegeben. Eingang waehlen und Start druecken.', 'ok');
+    }
   } catch (err) {
     setStatus(`Geraeteliste nicht lesbar: ${err.message}`, 'error');
   }
+}
+
+// Freigabe holen, Stream sofort wieder schliessen, Liste neu lesen.
+async function grantAccess() {
+  grantBtn.disabled = true;
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      video: false,
+    });
+    s.getTracks().forEach((t) => t.stop());
+  } catch (err) {
+    grantBtn.disabled = false;
+    failStart(err, 'Freigabe fehlgeschlagen');
+    return;
+  }
+  grantBtn.disabled = false;
+  await refreshDevices();
+  if (deviceSelect.options.length === 0) {
+    setStatus('Freigegeben, aber kein Audioeingang gefunden. Interface angeschlossen?', 'error');
+  }
+  updateDiagnostics();
+}
+
+// --- Hinweis: Android-App statt Browser ------------------------------------
+// Mono-Track hat Vorrang vor dem vorbeugenden Android-Hinweis.
+function updateAppHint() {
+  if (NATIVE) return;
+  const kind = trackMono ? 'mono' : IS_ANDROID ? 'android' : '';
+  appHintKind = kind;
+  const show = !!kind && !appHintDismissed[kind];
+  if (show) {
+    appHintText.textContent = APP_HINT_TEXT[kind];
+    appHint.dataset.kind = kind;
+  }
+  appHint.hidden = !show;
+}
+
+function detectTrackMono(track) {
+  if (!track) return null;
+  let known = false;
+  let mono = false;
+  try {
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.channelCount && typeof caps.channelCount.max === 'number') {
+      known = true;
+      if (caps.channelCount.max <= 1) mono = true;
+    }
+  } catch { /* nicht unterstuetzt */ }
+  const s = track.getSettings ? track.getSettings() : {};
+  if (typeof s.channelCount === 'number') {
+    known = true;
+    if (s.channelCount <= 1) mono = true;
+  }
+  return known ? mono : null;
 }
 
 // --- Geraeteliste: Android-App ---------------------------------------------
@@ -295,6 +389,10 @@ async function start() {
 
   openedTrack = mediaStream.getAudioTracks()[0] || null;
   const ts = openedTrack && openedTrack.getSettings ? openedTrack.getSettings() : {};
+  // Mono-Hinweis erscheint bei jedem Start erneut, solange nur Mono ankommt.
+  trackMono = detectTrackMono(openedTrack);
+  appHintDismissed.mono = false;
+  updateAppHint();
   await refreshDevices();
   if (ts.deviceId) {
     deviceSelect.value = ts.deviceId;
@@ -439,6 +537,7 @@ function updateControls() {
   startBtn.dataset.state = running ? 'running' : '';
   deviceSelect.disabled = running;
   channelSelect.disabled = running;
+  if (running) grantBtn.hidden = true;
   document.body.dataset.halted = !running && Number.isFinite(iLufs) ? 'true' : 'false';
 }
 
@@ -476,6 +575,11 @@ function checkInput(b) {
   }
   // Routing-Warnungen der App haben Vorrang.
   if (inputWarning.startsWith('Android nimmt')) return;
+  // Browser mit Mono-Track: Der App-Hinweis erklaert das bereits.
+  if (!NATIVE && trackMono) {
+    if (inputWarning && !inputWarning.startsWith('Der Browser')) setWarning('');
+    return;
+  }
   if (b.channels < 2) {
     setWarning(NATIVE
       ? 'Mono-Kanal gewaehlt: Er wird auf beide Seiten gelegt und als Stereo-Summe gemessen.'
@@ -613,6 +717,8 @@ async function updateDiagnostics() {
     }
   } else {
     lines.push(`Sicherer Kontext: ${window.isSecureContext}`);
+    const yn = (v) => (v === null ? 'unbekannt' : v ? 'ja' : 'nein');
+    lines.push(`Plattform: Android erkannt ${yn(IS_ANDROID)}, Mono laut Track ${yn(trackMono)}, App-Hinweis ${appHintKind || 'keiner'}`);
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
       const inputs = devices.filter((d) => d.kind === 'audioinput');
@@ -733,6 +839,12 @@ document.querySelectorAll('[data-ref]').forEach((b) => {
 });
 diagEl.addEventListener('toggle', () => { if (diagEl.open) updateDiagnostics(); });
 diagCopy.addEventListener('click', copyDiagnostics);
+grantBtn.addEventListener('click', grantAccess);
+appHintLink.href = APP_DOWNLOAD_URL;
+appHintClose.addEventListener('click', () => {
+  if (appHintKind) appHintDismissed[appHintKind] = true;
+  updateAppHint();
+});
 
 if (NATIVE) {
   channelField.hidden = false;
@@ -748,8 +860,15 @@ if (NATIVE) {
   startBtn.disabled = true;
 } else {
   navigator.mediaDevices.addEventListener?.('devicechange', () => { refreshDevices(); updateDiagnostics(); });
-  refreshDevices();
+  // Freigabe in den Seiteneinstellungen geaendert: Liste neu lesen.
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'microphone' })
+      .then((p) => { p.onchange = () => { if (!running) refreshDevices(); }; })
+      .catch(() => { /* nicht unterstuetzt */ });
+  }
   setStatus('Bereit. Eingang waehlen und Start druecken.');
+  refreshDevices();
+  updateAppHint();
 }
 
 showVersion();

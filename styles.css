@@ -135,6 +135,24 @@ select:disabled { opacity: 0.5; }
 }
 .input-warn[hidden] { display: none; }
 
+/* Hinweis auf die Android-App (nur Browser) */
+.app-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px;
+  background: rgba(75, 147, 196, 0.12);
+  border: 1px solid var(--low);
+  border-radius: 10px;
+}
+.app-hint[data-kind="mono"] { background: rgba(212, 167, 44, 0.12); border-color: var(--high); }
+.app-hint[hidden] { display: none; }
+.app-hint-text { margin: 0; flex: 1 1 320px; font-size: 13px; line-height: 1.4; }
+.app-hint-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+.app-hint-actions .btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.btn[hidden] { display: none; }
+
 /* --- Stage --- */
 .stage {
   display: grid;

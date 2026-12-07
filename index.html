@@ -29,6 +29,8 @@
           <span class="field-label">Kanaele</span>
           <select id="channels"></select>
         </label>
+        <!-- Nur im Browser: erscheint, solange die Mikrofon-Freigabe fehlt -->
+        <button id="grant" class="btn" type="button" hidden>Eingaenge freigeben</button>
         <button id="start" class="btn btn-primary" type="button">Start</button>
         <button id="reset" class="btn" type="button">Zuruecksetzen</button>
       </div>
@@ -50,6 +52,15 @@
 
     <p id="status" class="status" data-kind="" role="status">Bereit.</p>
     <p id="input-warn" class="input-warn" role="alert" hidden></p>
+
+    <!-- Nur im Browser: Android bzw. Mono-Eingang erkannt, Verweis auf die App -->
+    <div id="app-hint" class="app-hint" data-kind="" role="alert" hidden>
+      <p id="app-hint-text" class="app-hint-text"></p>
+      <div class="app-hint-actions">
+        <a id="app-hint-link" class="btn btn-primary" href="#" target="_blank" rel="noopener">App laden</a>
+        <button id="app-hint-close" class="btn" type="button">Schliessen</button>
+      </div>
+    </div>
 
     <section class="stage">
       <div class="meter">
