@@ -1,5 +1,6 @@
 # Baut bei jedem Push auf main das Android-APK und legt ein Release mit LuMeter.apk an.
 # Version aus version.js, Build-Nummer = GITHUB_RUN_NUMBER (liest android/app/build.gradle).
+# Android-SDK ist auf ubuntu-latest vorinstalliert; fehlende Pakete laedt Gradle selbst.
 name: Android APK
 
 on:
@@ -18,20 +19,18 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
-
-      - uses: android-actions/setup-android@v3
 
       - name: Abhaengigkeiten
         run: npm ci
